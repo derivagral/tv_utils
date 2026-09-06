@@ -161,5 +161,37 @@ def text(
     run(operation())
 
 
+@app.command()
+def serve(
+    bind: str = typer.Option("127.0.0.1", help="Laptop IPv4 address; loopback by default."),
+    port: int = typer.Option(8765, min=1024, max=65535),
+) -> None:
+    """Start the browser remote (requires the web extra; see README)."""
+    import os
+    import secrets
+
+    try:
+        import uvicorn
+
+        from .server import create_app, validate_bind
+    except ImportError:
+        typer.echo("Install the browser extra: python -m pip install -e '.[web]'", err=True)
+        raise typer.Exit(1) from None
+
+    try:
+        validate_bind(bind)
+        token = os.environ.get("TV_UTILS_WEB_TOKEN") or secrets.token_urlsafe(24)
+        web_app = create_app(token, bind=bind, port=port)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"Open http://{bind}:{port}")
+    typer.echo(f"Controller access code: {token}")
+    typer.echo("Keep this code private. TV pairing keys never go to the browser.")
+    if bind != "127.0.0.1":
+        typer.echo("LAN HTTP is unencrypted: trusted home LAN only. Do not port-forward.")
+    uvicorn.run(web_app, host=bind, port=port, access_log=False, proxy_headers=False)
+
+
 if __name__ == "__main__":
     app()

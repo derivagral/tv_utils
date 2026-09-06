@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111820">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="TV Remote">
+  <title>TV Remote · tv_utils</title>
+  <link rel="manifest" href="/assets/manifest.webmanifest">
+  <link rel="stylesheet" href="/assets/controller.css">
+  <script src="/assets/controller.js" defer></script>
+</head>
+<body>
+<main>
+  <header><div><p class="eyebrow">TV_UTILS / LOCAL CONTROL</p><h1>TV Remote</h1></div><span id="badge" class="badge">Locked</span></header>
+  <p id="notice" role="status" aria-live="polite">Start the bridge on your laptop to get an access code.</p>
+  <section id="unlock-panel" class="panel">
+    <h2>Connect to your controller</h2>
+    <p>Paste the access code printed by <code>tv-utils serve</code>. This is not your TV PIN.</p>
+    <form id="unlock-form"><label for="access-code">Controller access code</label><div class="input-row"><input id="access-code" type="password" autocomplete="off" required><button class="primary" type="submit">Unlock</button></div></form>
+  </section>
+  <div id="workspace" hidden>
+    <details id="connection-panel" class="panel" open>
+      <summary>Connection <span id="target-label">Choose a TV</span></summary>
+      <form id="connect-form">
+        <label for="tv-host">TV IP address</label>
+        <div class="input-row"><input id="tv-host" placeholder="192.168.1.172" inputmode="decimal" autocomplete="off" list="discovered" required><button type="button" id="discover">Find TVs</button></div>
+        <datalist id="discovered"></datalist>
+        <p id="discovery-result" class="hint">Keep the TV on. Enter its wired or Wi-Fi address from Network settings.</p>
+        <label class="check"><input type="checkbox" id="plain-ws"> Legacy connection · port 3000</label>
+        <div class="row"><button class="primary" id="connect" type="submit">Connect / pair</button><button id="disconnect" type="button" disabled>Disconnect</button><button id="lock" class="quiet" type="button">Lock page</button></div>
+        <p class="hint">First connection: approve the prompt on your TV. Pairing may take up to a minute. Existing CLI pairing is reused.</p>
+      </form>
+    </details>
+    <div class="columns">
+      <section class="panel remote">
+        <div class="section-heading"><h2>Remote</h2><span id="volume-label" class="hint">Volume —</span></div>
+        <p id="now-playing">No TV connected</p>
+        <fieldset id="remote-keys" disabled>
+          <legend class="sr-only">TV remote buttons</legend>
+          <div class="row nav-row"><button data-key="BACK">↩ Back</button><button data-key="HOME">Home</button></div>
+          <div class="dpad">
+            <button class="up" data-key="UP" aria-label="Up">↑</button>
+            <button class="left" data-key="LEFT" aria-label="Left">←</button>
+            <button class="ok" data-key="ENTER" aria-label="OK / enter">OK</button>
+            <button class="right" data-key="RIGHT" aria-label="Right">→</button>
+            <button class="down" data-key="DOWN" aria-label="Down">↓</button>
+          </div>
+          <div class="row volume-row"><button data-key="VOLUMEDOWN" aria-label="Volume down">Vol −</button><button data-key="MUTE">Mute</button><button data-key="VOLUMEUP" aria-label="Volume up">Vol +</button></div>
+          <div class="row playback"><button data-key="REWIND" aria-label="Rewind">≪</button><button data-key="PLAY">Play</button><button data-key="PAUSE">Pause</button><button data-key="FASTFORWARD" aria-label="Fast forward">≫</button></div>
+        </fieldset>
+        <p class="hint keyboard-note">Keyboard: arrows to navigate, Enter to select, Escape to go back. Typing in a field never sends remote keys.</p>
+      </section>
+      <div class="side">
+        <section class="panel"><div class="section-heading"><h2>Apps</h2><span class="eyebrow">ON YOUR TV</span></div><div id="apps" class="apps"><p class="hint">Connect to load your installed apps.</p></div></section>
+        <section class="panel"><h2>Type on TV</h2><p class="hint">Open a search box on the TV first. Some apps use their own keyboard and won't accept text.</p>
+          <form id="text-form"><fieldset id="text-controls" disabled><legend class="sr-only">Text entry</legend><label for="tv-text">Search or text</label><input id="tv-text" maxlength="500" placeholder="What would you like to watch?" required><div class="row"><label class="check"><input type="checkbox" id="replace">Replace existing text</label><button type="submit" class="primary">Send</button></div></fieldset></form>
+        </section>
+      </div>
+    </div>
+    <footer>Local only · Keep the laptop awake and the bridge running.<br>For iPhone, open the laptop's LAN address in Safari, then Share → Add to Home Screen.</footer>
+  </div>
+</main>
+</body>
+</html>
