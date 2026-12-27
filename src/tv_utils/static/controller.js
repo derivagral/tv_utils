@@ -58,13 +58,15 @@ function render(state) {
   const current = apps.find((a) => a.id === state.current_app);
   $("now-playing").textContent = connected ? `Foreground · ${current?.title || state.current_app || "TV home"}` : "No TV connected";
   $("volume-label").textContent = connected ? `Volume ${state.volume ?? "—"}${state.muted ? " · muted" : ""}` : "Volume —";
-  const signature = JSON.stringify(apps);
+  const signature = JSON.stringify([connected, state.apps_unavailable, apps]);
   if (signature !== appSignature) {
     appSignature = signature;
     $("apps").replaceChildren();
     if (!apps.length) {
       const p = document.createElement("p"); p.className = "hint";
-      p.textContent = connected ? "No launchable apps reported." : "Connect to load your installed apps.";
+      if (!connected) p.textContent = "Connect to load your installed apps.";
+      else if (state.apps_unavailable) p.textContent = "App list unavailable. Remote buttons still work. Reconnect to retry.";
+      else p.textContent = "No launchable apps reported.";
       $("apps").append(p);
     }
     apps.forEach((a) => {

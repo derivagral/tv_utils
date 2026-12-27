@@ -1,84 +1,34 @@
 # tv_utils
 
-Local-first diagnostics and control for LG webOS TVs. The initial goal is to
-learn what each TV exposes over the LAN before installing a webOS app or trying
-root-only tooling.
+Use your phone or laptop as a remote for an LG webOS TV. Navigate with the D-pad,
+change the volume, open an app or type a search from your browser.
 
-The MVP can:
+A small Python bridge runs on your laptop and talks to the TV over your home network.
+The browser uses plain JavaScript. No cloud account, phone app or Node build is required.
 
-- discover likely webOS TVs using SSDP;
-- test the usual secure and plaintext webOS control ports;
-- pair with a TV and keep its client key outside the repository;
-- collect a model/firmware/capability report (contains device identifiers; keep private);
-- inspect apps, inputs, foreground app, volume, and mute state;
-- launch an installed app;
-- send a validated remote-control button or text.
+![Browser remote showing the D-pad, playback controls, app launcher and text entry](docs/remote.png)
 
-It deliberately excludes calibration, service-menu, reboot, firmware, and root
-operations.
+*The screenshot uses a simulated TV. To control a real TV, follow the steps below.*
 
-## Install on macOS or Linux
+## Quick start on macOS or Linux
 
-Python 3.11 or newer is required.
+Use Python 3.11 or newer. Connect the laptop and TV to the same trusted home network.
+On models that expose the setting, enable **LG Connect Apps** or **Mobile TV On**.
+
+Clone or download this repository, then open its directory in a terminal.
 
 ```bash
-git clone https://github.com/derivagral/tv_utils.git
-cd tv_utils
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[dev]'
-```
-
-Make sure the laptop and TV are on the same LAN. On models that expose the
-setting, enable **LG Connect Apps** or **Mobile TV On**.
-
-## First run
-
-```bash
-# Discovery is convenient but not required.
-tv-utils discover
-
-# The TV should show a pairing prompt. Use its IP from the TV or router.
-tv-utils pair 192.168.1.50
-
-# Read-only inventory written to stdout.
-tv-utils probe 192.168.1.50
-
-# Save the report if desired.
-tv-utils probe 192.168.1.50 --output reports/living-room.json
-```
-
-Newer TVs normally use secure WebSocket port 3001. If an older TV only exposes
-port 3000, add `--plain-ws` to commands that connect.
-
-## Control commands
-
-```bash
-tv-utils status 192.168.1.50
-tv-utils apps 192.168.1.50
-tv-utils launch 192.168.1.50 youtube.leanback.v4
-tv-utils key 192.168.1.50 HOME
-tv-utils key 192.168.1.50 PLAY
-tv-utils text 192.168.1.50 "columbo"
-```
-
-`apps` provides the installed IDs to pass to `launch`; IDs vary by firmware and
-region. Text is delivered to the active webOS input field, so focus a search box
-first.
-
-Pairing keys use the OS application-data directory by default. On macOS that is
-under `~/Library/Application Support/tv_utils/`; they are not stored in this
-checkout. Set `TV_UTILS_DATA_DIR` to override that location.
-
-## Browser remote (plain JavaScript, no Node build)
-
-```bash
 python -m pip install -e '.[web]'
 tv-utils serve
 ```
 
-Open **http://127.0.0.1:8765** and paste the **controller access code** printed in
+For a phone, replace the last command with the one in the
+[iPhone setup](#use-from-an-iphone-on-your-home-lan).
+
+On the laptop, open **http://127.0.0.1:8765** and paste the **controller access code** printed in
 the terminal. This code protects the bridge; it is not the TV pairing key or a
 TV PIN. It is remembered only for the browser tab/session. A fresh code is made
 on each server start unless you set `TV_UTILS_WEB_TOKEN` to a private random value
@@ -105,7 +55,7 @@ No remote assets, CDNs, analytics, or third-party scripts are loaded.
 
 ### Use from an iPhone on your home LAN
 
-Bind to **the laptop's address**, not the TV address (replace the example):
+Replace the example address with **the laptop’s LAN address**.
 
 ```bash
 tv-utils serve --bind 192.168.1.20
@@ -117,7 +67,7 @@ if macOS requests it. Keep both devices on your trusted home network; don't disa
 the firewall globally. The laptop must remain awake with the process running.
 
 **Security boundary:** LAN HTTP does not encrypt the access code or commands.
-Use only a trusted private network for this MVP, never public Wi-Fi, and never
+Use only a trusted private network, never public Wi-Fi, and never
 port-forward it or the TV ports. Host/Origin checks and the access code protect
 against unintended browser access; they do not replace TLS. Only loopback or a
 specific RFC1918 bind address is accepted (not `0.0.0.0`). Private IPv4 TV targets
@@ -134,13 +84,62 @@ machine. A native iOS wrapper is optional later, not required for this interface
 
 Reference: [Apple: open a website as an iPhone web app](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios).
 
-### Troubleshooting
+## Command line and diagnostics
+
+The same install includes a CLI. For a CLI-only setup, run `python -m pip install -e .`
+in the virtual environment and skip `tv-utils serve`. Discovery uses SSDP. The probe
+checks ports 3000 and 3001 and reads device details, installed apps and inputs.
+Keep probe reports private because they contain device identifiers.
+
+```bash
+# Discovery is convenient but not required.
+tv-utils discover
+
+# The TV should show a pairing prompt. Use its IP from the TV or router.
+tv-utils pair 192.168.1.50
+
+# Read-only inventory written to stdout.
+tv-utils probe 192.168.1.50
+
+# Save the report if desired.
+tv-utils probe 192.168.1.50 --output reports/living-room.json
+```
+
+Newer TVs normally use secure WebSocket port 3001. If an older TV only exposes
+port 3000, add `--plain-ws` to commands that connect.
+
+### Control commands
+
+```bash
+tv-utils status 192.168.1.50
+tv-utils apps 192.168.1.50
+tv-utils launch 192.168.1.50 youtube.leanback.v4
+tv-utils key 192.168.1.50 HOME
+tv-utils key 192.168.1.50 PLAY
+tv-utils text 192.168.1.50 "columbo"
+```
+
+The CLI and browser share a button allowlist for navigation, playback and volume.
+Service-menu buttons are excluded. The CLI accepts a wider set of app IDs than the
+browser, so only launch apps you recognize.
+
+`apps` provides the installed IDs to pass to `launch`; IDs vary by firmware and
+region. Text is delivered to the active webOS input field, so focus a search box
+first.
+
+Pairing keys use the OS application-data directory by default. On macOS that is
+under `~/Library/Application Support/tv_utils/`; they are not stored in this
+checkout. Set `TV_UTILS_DATA_DIR` to override that location.
+
+## Troubleshooting
 
 - **Controller unavailable:** check the laptop's address, that `serve` is still
   running, the bind address, VPN/local-network policy, and the laptop firewall.
 - **401 / code rejected:** use the code from the currently running process.
 - **TV request failed:** confirm the TV is on, LG Connect Apps is enabled, and
   approve its prompt. If needed, explicitly select legacy plaintext port 3000.
+- **App list unavailable** — You can still use the remote buttons. Press Home to
+  open the TV launcher or reconnect to retry loading the app list.
 - **TV turned off:** this version has no Wake-on-LAN button; turn it on with the
   physical remote and reconnect.
 - **Text has no effect:** focus an input field on the TV. An app's custom keyboard
@@ -159,5 +158,4 @@ ruff check .
 
 The web tests use a fake TV (no LAN access). They cover authentication, Host/Origin
 checks, target validation, command allowlists, pairing cleanup and safe failures.
-Static assets are included in built wheels. A webOS dashboard can be added later,
-but it cannot remain foregrounded while Netflix or YouTube is running.
+Static assets are included in built wheels.

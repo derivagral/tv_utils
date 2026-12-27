@@ -8,16 +8,16 @@ import ipaddress
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from bscpylgtv import WebOsClient
+from bscpylgtv import PyLGTVCmdException, WebOsClient
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .config import key_store_path
 from .discovery import discover
+from .webos import validate_button
 
 PRIVATE = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
-KEYS = frozenset("UP DOWN LEFT RIGHT ENTER BACK HOME PLAY PAUSE STOP REWIND FASTFORWARD VOLUMEUP VOLUMEDOWN MUTE".split())
 STATIC = Path(__file__).parent / "static"
 
 
@@ -50,10 +50,7 @@ class KeyBody(BaseModel):
     @field_validator("button")
     @classmethod
     def check_button(cls, value: str) -> str:
-        value = value.upper()
-        if value not in KEYS:
-            raise ValueError("That key is not exposed by the web controller.")
-        return value
+        return validate_button(value)
 
 
 class LaunchBody(BaseModel):
@@ -65,18 +62,34 @@ class TextBody(BaseModel):
     replace: bool = False
 
 
+def launchable_apps(apps):
+    """Keep only visible installed apps with usable IDs, excluding system targets."""
+    result = []
+    for app in apps:
+        if not isinstance(app, dict) or app.get("visible") is not True or app.get("type") == "stub":
+            continue
+        app_id = app.get("id")
+        if not isinstance(app_id, str) or not app_id or app_id.startswith(("com.webos.", "com.palm.")):
+            continue
+        title = app.get("title")
+        result.append({"id": app_id, "title": title if isinstance(title, str) and title else app_id})
+    return sorted(result, key=lambda app: app["title"].casefold())
+
+
 class Controller:
     def __init__(self):
         self.client = None
         self.host = None
         self.phase = "disconnected"
         self.apps = []
+        self.apps_unavailable = False
         self.lock = asyncio.Lock()
 
     async def close(self):
         client, self.client = self.client, None
         self.phase = "disconnected"
         self.apps = []
+        self.apps_unavailable = False
         if client:
             # Cancel a pending handshake too: upstream disconnect only handles
             # established connections. Never leave a pairing request orphaned.
@@ -99,6 +112,7 @@ class Controller:
             "volume": client.volume if connected else None,
             "muted": client.muted if connected else None,
             "apps": self.apps if connected else [],
+            "apps_unavailable": connected and self.apps_unavailable,
         }
 
     async def connect(self, host, plain_ws):
@@ -111,14 +125,16 @@ class Controller:
                 timeout_connect=3, connect_retry_attempts=2,
             )
             await asyncio.wait_for(self.client.connect(), 60)
-            apps = await asyncio.wait_for(self.client.get_apps_all(), 8)
-            # Remote launch is deliberately limited to visible installed apps;
-            # never expose hidden factory/update/calibration targets.
-            self.apps = sorted([
-                {"id": a["id"], "title": a.get("title") or a["id"]}
-                for a in apps if a.get("visible") is True and a.get("type") != "stub"
-                and not a.get("id", "").startswith(("com.webos.", "com.palm."))
-            ], key=lambda a: a["title"].casefold())
+            # Some TVs allow pairing but do not expose the app inventory.
+            try:
+                apps = await asyncio.wait_for(self.client.get_apps_all(), 8)
+            except (OSError, PyLGTVCmdException):
+                apps = None
+            if not self.client.is_connected():
+                raise ConnectionError("TV disconnected during setup.")
+            self.apps_unavailable = not isinstance(apps, list)
+            if not self.apps_unavailable:
+                self.apps = launchable_apps(apps)
             self.phase = "connected"
         except BaseException:
             await self.close()

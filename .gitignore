@@ -13,9 +13,12 @@ build/
 dist/
 
 # Device-specific or potentially sensitive local data
+.env
+.env.*
+!.env.example
+pairing.sqlite*
 .aiopylgtv.sqlite*
 devices.json
 *.pcap
 reports/*.json
 !reports/.gitkeep
-

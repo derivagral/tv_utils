@@ -11,7 +11,7 @@ import typer
 
 from .discovery import discover as discover_ssdp
 from .discovery import unique_hosts
-from .webos import collect_probe, connected_client
+from .webos import collect_probe, connected_client, validate_button
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -137,10 +137,14 @@ def key(
     plain_ws: bool = typer.Option(False, help="Use plaintext WebSocket port 3000."),
 ) -> None:
     """Send one validated remote-control button."""
+    try:
+        button = validate_button(button)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="BUTTON") from exc
 
     async def operation() -> None:
         async with connected_client(host, plain_ws=plain_ws) as client:
-            await client.button(button.upper())
+            await client.button(button)
 
     run(operation())
 
