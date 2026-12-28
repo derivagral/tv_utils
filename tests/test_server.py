@@ -2,6 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from bscpylgtv import PyLGTVCmdException
 
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
@@ -49,7 +50,9 @@ def test_auth_host_origin_and_assets(client):
 def test_commands_and_allowlists(client, remote):
     assert client.post("/api/key", headers=AUTH, json={"button": "left"}).status_code == 200
     remote.client.button.assert_awaited_once_with("LEFT")
-    assert client.post("/api/key", headers=AUTH, json={"button": "INSTART"}).status_code == 422
+    for key in ("IN_START", "EZ_ADJUST", "UNKNOWN"):
+        assert client.post("/api/key", headers=AUTH, json={"button": key}).status_code == 422
+    remote.client.button.assert_awaited_once_with("LEFT")
     assert client.post("/api/launch", headers=AUTH, json={"app_id": "netflix"}).status_code == 200
     assert client.post("/api/launch", headers=AUTH, json={"app_id": "com.webos.app.factorywin"}).status_code == 400
     assert client.post("/api/text", headers=AUTH, json={"text": "hello", "replace": True}).status_code == 200
@@ -86,13 +89,19 @@ def test_disconnected_commands_and_errors(client, remote):
     assert "secret-client-key" not in result.text
 
 
-def test_connect_reuses_store_and_filters_apps(client, remote, tmp_path, monkeypatch):
+@pytest.fixture
+def fake(tmp_path, monkeypatch):
     monkeypatch.setenv("TV_UTILS_DATA_DIR", str(tmp_path))
     fake = AsyncMock()
     fake.is_connected = lambda: True
     fake.current_appId, fake.volume, fake.muted = "netflix", 10, False
     fake.connect_task = None
+    return fake
+
+
+def test_connect_reuses_store_and_filters_apps(client, fake, tmp_path):
     fake.get_apps_all.return_value = [
+        None, {"visible": True}, {"visible": True, "id": 42},
         {"id": "netflix", "title": "Netflix", "visible": True, "type": "native"},
         {"id": "com.webos.app.factorywin", "visible": True},
         {"id": "hidden", "visible": False}, {"id": "stub", "visible": True, "type": "stub"},
@@ -106,15 +115,49 @@ def test_connect_reuses_store_and_filters_apps(client, remote, tmp_path, monkeyp
     assert client.post("/api/disconnect", headers=AUTH, json={}).json()["phase"] == "disconnected"
 
 
+@pytest.mark.parametrize("failure", [TimeoutError(), PyLGTVCmdException("private details"), None])
+def test_app_list_failure_keeps_keys_usable_but_clears_previous_apps(client, fake, failure):
+    fake.get_apps_all.side_effect = [failure, []]
+    with patch("tv_utils.server.WebOsClient.create", return_value=fake):
+        result = client.post("/api/connect", headers=AUTH, json={"host": "192.168.1.51"})
+        assert result.status_code == 200
+        assert result.json()["connected"]
+        assert result.json()["apps_unavailable"]
+        assert result.json()["apps"] == []
+        assert "private details" not in result.text
+        fake.disconnect.assert_not_awaited()
+        assert client.post("/api/key", headers=AUTH, json={"button": "HOME"}).status_code == 200
+        fake.button.assert_awaited_once_with("HOME")
+        launch = client.post("/api/launch", headers=AUTH, json={"app_id": "netflix"})
+        assert launch.status_code == 400
+        fake.launch_app.assert_not_awaited()
+
+        retry = client.post("/api/connect", headers=AUTH, json={"host": "192.168.1.51"})
+        assert retry.json()["apps"] == []
+        assert not retry.json()["apps_unavailable"]
+
+
+def test_disconnect_during_app_lookup_fails_connection(client, fake):
+    fake.get_apps_all.side_effect = OSError()
+    fake.is_connected = lambda: False
+    with patch("tv_utils.server.WebOsClient.create", return_value=fake):
+        result = client.post("/api/connect", headers=AUTH, json={"host": "192.168.1.51"})
+    assert result.status_code == 502
+    assert not client.get("/api/status", headers=AUTH).json()["connected"]
+    fake.disconnect.assert_awaited_once()
+
+
 @pytest.mark.asyncio
 async def test_failed_connection_cleanup():
     r = Controller()
     fake = AsyncMock()
     fake.connect.side_effect = TimeoutError()
     fake.connect_task = None
-    with patch("tv_utils.server.WebOsClient.create", new=AsyncMock(return_value=fake)):
-        with pytest.raises(TimeoutError):
-            await r.connect("192.168.1.50", False)
+    with (
+        patch("tv_utils.server.WebOsClient.create", return_value=fake),
+        pytest.raises(TimeoutError),
+    ):
+        await r.connect("192.168.1.50", False)
     assert r.client is None
     assert r.phase == "disconnected"
     fake.disconnect.assert_awaited_once()

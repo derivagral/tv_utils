@@ -11,6 +11,18 @@ from bscpylgtv import WebOsClient
 
 from .config import key_store_path
 
+REMOTE_KEYS = frozenset({
+    "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "HOME",
+    "PLAY", "PAUSE", "STOP", "REWIND", "FASTFORWARD", "VOLUMEUP", "VOLUMEDOWN", "MUTE",
+})
+
+
+def validate_button(value: str) -> str:
+    button = value.upper()
+    if button not in REMOTE_KEYS:
+        raise ValueError("Unsupported button. Choose from " + ", ".join(sorted(REMOTE_KEYS)))
+    return button
+
 
 @asynccontextmanager
 async def connected_client(
